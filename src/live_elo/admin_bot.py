@@ -1,4 +1,4 @@
-from typing import Final
+from typing import Final, Dict, Optional, Any, cast
 from telegram import Update
 from telegram.ext import (
     Application, CommandHandler, ContextTypes, CallbackContext
@@ -6,9 +6,11 @@ from telegram.ext import (
 import logging
 import os
 import json
-import os.path
-from database import Database
+import asyncio
 import dotenv
+
+# Local imports
+from .database import Database
 
 dotenv.load_dotenv()
 
@@ -19,23 +21,30 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-TOKEN: Final[str] = os.getenv("ADMIN_BOT_TOKEN")
-BOT_USERNAME: Final[str] = os.getenv("ADMIN_BOT_USERNAME")
+TOKEN: Final[Optional[str]] = os.getenv("ADMIN_BOT_TOKEN")
+BOT_USERNAME: Final[Optional[str]] = os.getenv("ADMIN_BOT_USERNAME")
 
 # File to store admin mappings
-MAPPINGS_FILE = "admin_mappings.json"
+# Use absolute path relative to this file to avoid CWD issues
+MAPPINGS_FILE = os.path.join(os.path.dirname(__file__), "admin_mappings.json")
 
 # Initialize database
+# Note: We initialize it here, but operations will be run in executor
 db = Database()
 
+async def run_db(func: Any, *args: Any) -> Any:
+    """Run a synchronous database function in a separate thread."""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, func, *args)
+
 # Load admin mappings from file
-def load_admin_mappings():
+def load_admin_mappings() -> Dict[int, Dict[int, str]]:
     if os.path.exists(MAPPINGS_FILE):
         try:
             with open(MAPPINGS_FILE, 'r') as f:
                 # Convert string keys back to integers
                 data = json.load(f)
-                mappings = {}
+                mappings: Dict[int, Dict[int, str]] = {}
                 for chat_id_str, users in data.items():
                     chat_id = int(chat_id_str)
                     mappings[chat_id] = {}
@@ -47,8 +56,12 @@ def load_admin_mappings():
             logger.error(f"Error loading admin mappings: {e}")
     return {}
 
+# Dictionary to store user_id to player_index mapping for admins
+# Format: {chat_id: {user_id: player_index}}
+admin_mappings: Dict[int, Dict[int, str]] = load_admin_mappings()
+
 # Save admin mappings to file
-def save_admin_mappings():
+def save_admin_mappings() -> None:
     try:
         # Convert all keys to strings for JSON serialization
         data = {}
@@ -63,19 +76,17 @@ def save_admin_mappings():
     except Exception as e:
         logger.error(f"Error saving admin mappings: {e}")
 
-# Dictionary to store user_id to player_index mapping for admins
-# Format: {chat_id: {user_id: player_index}}
-admin_mappings = load_admin_mappings()
-
-async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Send a message when the command /start is issued."""
+    if not update.message: return
     await update.message.reply_text(
         "Hi! I'm the Admin Bot. I can promote users to admin with restricted rights.\n"
         "Use /tie_id 123456 to promote a user with their 6-digit player ID."
     )
 
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Send a message when the command /help is issued."""
+    if not update.message: return
     await update.message.reply_text(
         "Available commands:\n"
         "/start - Start the bot\n"
@@ -83,8 +94,10 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/tie_id 123456 - Promote a user with their 6-digit player ID"
     )
 
-async def promote_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def promote_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Promote a user to admin with restricted rights based on their player ID."""
+    if not update.message or not update.effective_user or not update.effective_chat: return
+    
     # Get the player ID from context.args
     if not context.args or len(context.args) != 1 or not context.args[0].isdigit() or len(context.args[0]) != 6:
         await update.message.reply_text("Invalid command format. Use /tie_id 123456 where 123456 is a 6-digit number.")
@@ -93,7 +106,7 @@ async def promote_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
     player_index = context.args[0]
     
     # Check if the player exists in the database
-    user = db.get_user_by_index(player_index)
+    user = await run_db(db.get_user_by_index, player_index)
     if not user:
         await update.message.reply_text(f"No player found with ID {player_index}.")
         return
@@ -129,11 +142,14 @@ async def promote_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         # Set custom title based on ELO rating
         custom_title = f"ELO: {user_elo}"
-        await context.bot.set_chat_administrator_custom_title(
-            chat_id=chat.id,
-            user_id=user_id,
-            custom_title=custom_title
-        )
+        try:
+            await context.bot.set_chat_administrator_custom_title(
+                chat_id=chat.id,
+                user_id=user_id,
+                custom_title=custom_title
+            )
+        except Exception as e:
+            logger.warning(f"Could not set custom title: {e}. Bot might not be owner or admin rights insufficient.")
         
         # Store the mapping for periodic updates
         if chat.id not in admin_mappings:
@@ -150,9 +166,9 @@ async def promote_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
     except Exception as e:
         logger.error(f"Error promoting user: {e}")
-        await update.message.reply_text(f"Failed to promote user: {e}")
+        await update.message.reply_text(f"Failed to promote user: {e}. Ensure the bot is an administrator with 'Add New Admins' rights.")
 
-async def update_admin_titles(context: CallbackContext):
+async def update_admin_titles(context: CallbackContext) -> None:
     """Periodically update the custom titles of all admins with tied IDs."""
     logger.info("Running scheduled update of admin titles")
     
@@ -160,7 +176,7 @@ async def update_admin_titles(context: CallbackContext):
         for user_id, player_index in users.items():
             try:
                 # Get updated user data from database
-                user = db.get_user_by_index(player_index)
+                user = await run_db(db.get_user_by_index, player_index)
                 if not user:
                     logger.warning(f"User with player_index {player_index} no longer exists in database")
                     continue
@@ -180,24 +196,23 @@ async def update_admin_titles(context: CallbackContext):
             except Exception as e:
                 logger.error(f"Error updating title for user {user_id} in chat {chat_id}: {e}")
 
-async def update_titles_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def update_titles_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Manually update all admin titles."""
+    if not update.message: return
     await update.message.reply_text("Updating all admin titles...")
     
-    # Create a context-like object with a bot attribute
-    class DummyContext:
-        def __init__(self, bot):
-            self.bot = bot
-    
-    dummy_context = DummyContext(context.bot)
-    
-    # Call the update function
-    await update_admin_titles(dummy_context)
+    # We can pass the context directly since we only use context.bot in the function
+    # The type hint says CallbackContext, which ContextTypes.DEFAULT_TYPE is compatible with for our usage
+    await update_admin_titles(cast(CallbackContext, context))
     
     await update.message.reply_text("Admin titles updated successfully!")
 
-def main():
+def main() -> None:
     """Start the bot."""
+    if not TOKEN:
+        print("Error: ADMIN_BOT_TOKEN not found.")
+        return
+
     # Create the Application
     application = Application.builder().token(TOKEN).build()
     
@@ -232,5 +247,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-
-
