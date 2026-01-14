@@ -1,6 +1,8 @@
 import sqlite3
 from datetime import datetime
 import random
+import os
+import json
 from typing import Optional, Tuple, List, Any
 
 class Database:
@@ -10,7 +12,18 @@ class Database:
         self.conn = sqlite3.connect(self.db_name, check_same_thread=False)
         self.cursor = self.conn.cursor()
         self.setup_database()
+        self.load_legacy_ratings()
     
+    def load_legacy_ratings(self) -> None:
+        json_path = os.path.join(os.path.dirname(__file__), "legacy_ratings.json")
+        self.legacy_ratings = {}
+        if os.path.exists(json_path):
+            try:
+                with open(json_path, 'r') as f:
+                    self.legacy_ratings = json.load(f)
+            except Exception as e:
+                print(f"Error loading legacy ratings: {e}")
+
     def setup_database(self) -> None:
         # Create users table with player_index column
         self.cursor.execute('''
@@ -58,12 +71,16 @@ class Database:
     
     def register_user(self, user_id: int, name: str, surname: str, position: str) -> bool:
         try:
+            # Check for legacy rating
+            full_name = f"{name} {surname}".lower().strip()
+            starting_elo = self.legacy_ratings.get(full_name, 1500)
+            
             # Generate a unique 6-digit index for the player
             player_index = self.generate_unique_index()
             
             self.cursor.execute(
-                "INSERT INTO users (user_id, name, surname, position, player_index) VALUES (?, ?, ?, ?, ?)",
-                (user_id, name, surname, position, player_index)
+                "INSERT INTO users (user_id, name, surname, position, player_index, elo) VALUES (?, ?, ?, ?, ?, ?)",
+                (user_id, name, surname, position, player_index, starting_elo)
             )
             self.conn.commit()
             return True

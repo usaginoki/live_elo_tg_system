@@ -30,4 +30,4 @@ ENV/
 
 # Sensitive information
 .env
-config.ini
+config.ini*.log

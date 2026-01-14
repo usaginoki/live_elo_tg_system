@@ -1,8 +1,8 @@
-from typing import Final, Dict, Optional, Any
+from typing import Final, Dict, Optional, Any, Tuple, cast
 from telegram import Update, ReplyKeyboardMarkup, ReplyKeyboardRemove
 from telegram.ext import (
     Application, CommandHandler, ContextTypes, MessageHandler, 
-    filters, ConversationHandler
+    filters, ConversationHandler, CallbackContext
 )
 import logging
 import os
@@ -145,7 +145,13 @@ async def register_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             # Get the user to retrieve their assigned index
             user = await run_db(db.get_user, update.effective_user.id)
             if user:
-                await update.message.reply_text(f"Registration successful! Your starting ELO is 1500.\nYour player index is: {user[6]}")
+                elo = user[4]
+                msg = f"Registration successful! Your starting ELO is {elo}.\nYour player index is: {user[6]}"
+                
+                if elo != 1500:
+                     msg += f"\n\nWe found your past records! Your rating has been restored to {elo}."
+
+                await update.message.reply_text(msg)
             else:
                 await update.message.reply_text("Registration successful, but failed to retrieve details.")
         else:
