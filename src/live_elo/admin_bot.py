@@ -1,17 +1,13 @@
-from typing import Final, Dict
-from telegram import Update, ReplyKeyboardMarkup, ReplyKeyboardRemove, ChatMemberAdministrator, ChatPermissions
+from typing import Final
+from telegram import Update
 from telegram.ext import (
-    Application, CommandHandler, ContextTypes, MessageHandler, 
-    filters, ConversationHandler, CallbackContext
+    Application, CommandHandler, ContextTypes, CallbackContext
 )
 import logging
 import os
-import re
 import json
 import os.path
 from database import Database
-import asyncio
-from datetime import datetime, timedelta
 import dotenv
 
 dotenv.load_dotenv()

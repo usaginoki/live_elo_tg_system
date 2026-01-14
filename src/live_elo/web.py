@@ -1,11 +1,15 @@
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request
 import sqlite3
 import math
+import os
 
 app = Flask(__name__)
 
+# Configuration
+DB_PATH = os.getenv("DB_PATH", "ratings.db")
+
 def get_db_connection():
-    conn = sqlite3.connect('ratings.db')
+    conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -45,7 +49,7 @@ def home():
     else:
         players = conn.execute(
             """
-            SELECT name, surname, elo, games_played,
+            SELECT name, surname, elo, games_played, 
                    ROW_NUMBER() OVER (ORDER BY elo DESC) as rank
             FROM users 
             ORDER BY elo DESC LIMIT 10 OFFSET ?
@@ -72,4 +76,4 @@ def contacts():
     return render_template('contacts.html')
 
 if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0') 
+    app.run(debug=True, host='0.0.0.0')

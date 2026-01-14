@@ -1,10 +1,13 @@
-import numpy as np
+import math
+from typing import Tuple
 
-def calculate_elo(rating1: int, rating2: int, score1: int, score2: int, k_factor: int = 32) -> tuple[int, int]:
+def calculate_elo(rating1: int, rating2: int, score1: int, score2: int, k_factor: int = 32) -> Tuple[int, int]:
     """Calculate new ELO ratings for both players."""
-    # Convert scores to expected format (1 for win, 0.5 for draw, 0 for loss)
     total_score = score1 + score2
-    multiplier = 4/np.pi * np.arctan(total_score)
+    if total_score == 0:
+        return rating1, rating2
+        
+    multiplier = 4/math.pi * math.atan(total_score)
     
     actual_score1 = score1 / total_score
     actual_score2 = score2 / total_score
@@ -17,4 +20,4 @@ def calculate_elo(rating1: int, rating2: int, score1: int, score2: int, k_factor
     new_rating1 = round(rating1 + k_factor * (actual_score1 - expected_score1) * multiplier)
     new_rating2 = round(rating2 + k_factor * (actual_score2 - expected_score2) * multiplier)
     
-    return new_rating1, new_rating2 
+    return int(new_rating1), int(new_rating2)

@@ -1,14 +1,17 @@
 import sqlite3
 from datetime import datetime
 import random
+from typing import Optional, Tuple, List, Any
 
 class Database:
-    def __init__(self, db_name="ratings.db"):
-        self.conn = sqlite3.connect(db_name)
+    def __init__(self, db_name: str = "ratings.db"):
+        # Allow absolute paths or relative to cwd
+        self.db_name = db_name
+        self.conn = sqlite3.connect(self.db_name, check_same_thread=False)
         self.cursor = self.conn.cursor()
         self.setup_database()
     
-    def setup_database(self):
+    def setup_database(self) -> None:
         # Create users table with player_index column
         self.cursor.execute('''
             CREATE TABLE IF NOT EXISTS users (
@@ -38,7 +41,7 @@ class Database:
         ''')
         self.conn.commit()
     
-    def generate_unique_index(self):
+    def generate_unique_index(self) -> str:
         """Generate a unique 6-digit index that doesn't exist in the database yet"""
         while True:
             # Generate a random 6-digit number
@@ -46,7 +49,8 @@ class Database:
             
             # Check if this index already exists
             self.cursor.execute("SELECT COUNT(*) FROM users WHERE player_index = ?", (index,))
-            count = self.cursor.fetchone()[0]
+            result = self.cursor.fetchone()
+            count = result[0] if result else 0
             
             # If index doesn't exist, return it
             if count == 0:
@@ -66,15 +70,15 @@ class Database:
         except sqlite3.IntegrityError:
             return False
     
-    def get_user(self, user_id: int):
+    def get_user(self, user_id: int) -> Optional[Tuple[Any, ...]]:
         self.cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
         return self.cursor.fetchone()
     
-    def get_user_by_name(self, name: str, surname: str):
+    def get_user_by_name(self, name: str, surname: str) -> Optional[Tuple[Any, ...]]:
         self.cursor.execute("SELECT * FROM users WHERE name = ? AND surname = ?", (name, surname))
         return self.cursor.fetchone()
     
-    def get_all_users(self):
+    def get_all_users(self) -> List[Tuple[Any, ...]]:
         # Add an index column to the results for better display in all_stats
         self.cursor.execute("""
             SELECT name, surname, elo, player_index 
@@ -83,35 +87,35 @@ class Database:
         """)
         return self.cursor.fetchall()
     
-    def create_game(self, player1_id: int, player2_id: int, player1_score: int, player2_score: int):
+    def create_game(self, player1_id: int, player2_id: int, player1_score: int, player2_score: int) -> int:
         self.cursor.execute(
             "INSERT INTO games (player1_id, player2_id, player1_score, player2_score, timestamp) VALUES (?, ?, ?, ?, ?)",
             (player1_id, player2_id, player1_score, player2_score, datetime.now())
         )
         self.conn.commit()
-        return self.cursor.lastrowid
+        return self.cursor.lastrowid if self.cursor.lastrowid else -1
     
-    def confirm_game(self, game_id: int):
+    def confirm_game(self, game_id: int) -> None:
         self.cursor.execute("UPDATE games SET confirmed = TRUE WHERE game_id = ?", (game_id,))
         self.conn.commit()
     
-    def update_elo(self, user_id: int, new_elo: int):
+    def update_elo(self, user_id: int, new_elo: int) -> None:
         self.cursor.execute(
             "UPDATE users SET elo = ?, games_played = games_played + 1 WHERE user_id = ?",
             (new_elo, user_id)
         )
         self.conn.commit()
     
-    def delete_game(self, game_id: int):
+    def delete_game(self, game_id: int) -> None:
         self.cursor.execute("DELETE FROM games WHERE game_id = ?", (game_id,))
         self.conn.commit()
     
-    def get_user_by_index(self, player_index: str):
+    def get_user_by_index(self, player_index: str) -> Optional[Tuple[Any, ...]]:
         self.cursor.execute("SELECT * FROM users WHERE player_index = ?", (player_index,))
         return self.cursor.fetchone()
     
     # Add a method to get user's match history
-    def get_user_games(self, user_id: int, limit: int = 10):
+    def get_user_games(self, user_id: int, limit: int = 10) -> List[Tuple[Any, ...]]:
         self.cursor.execute("""
             SELECT g.game_id, g.player1_id, g.player2_id, 
                    g.player1_score, g.player2_score, g.timestamp,
@@ -127,11 +131,11 @@ class Database:
         return self.cursor.fetchall()
     
     # Add a method to get user rankings with position
-    def get_user_rankings(self):
+    def get_user_rankings(self) -> List[Tuple[Any, ...]]:
         self.cursor.execute("""
             SELECT name, surname, elo, player_index,
                    (SELECT COUNT(*) + 1 FROM users u2 WHERE u2.elo > u1.elo) as rank
             FROM users u1
             ORDER BY elo DESC
         """)
-        return self.cursor.fetchall() 
+        return self.cursor.fetchall()
